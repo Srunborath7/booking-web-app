@@ -28,6 +28,14 @@ export const authApi = {
     httpClient.post<AuthAccount>(`${AUTH_BASE}/`, payload),
 
   me: () => httpClient.get<AuthAccount>(`${AUTH_BASE}/me`),
+
+  listAccounts: (params?: { skip?: number; limit?: number }) => {
+    const search = new URLSearchParams();
+    if (params?.skip !== undefined) search.set('skip', String(params.skip));
+    if (params?.limit !== undefined) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    return httpClient.get<AuthAccount[]>(`${AUTH_BASE}/${qs ? `?${qs}` : ''}`);
+  },
 };
 
 /**

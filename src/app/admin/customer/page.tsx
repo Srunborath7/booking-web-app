@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AdminShell } from '@/components/admin/admin-shell';
+import { authApi, type AuthAccount } from '@/services/auth';
 import { customerApi, type Customer } from '@/services/customer';
 import { ApiError } from '@/types/api.types';
 
@@ -9,6 +10,7 @@ type ActiveFilter = 'all' | 'active' | 'inactive';
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [accounts, setAccounts] = useState<AuthAccount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('all');
@@ -28,6 +30,8 @@ export default function CustomersPage() {
   const [nationality, setNationality] = useState('');
   const [idNumber, setIdNumber] = useState('');
   const [isAccount, setIsAccount] = useState(false);
+  const [authAccountId, setAuthAccountId] = useState<number | null>(null);
+  const [accountSearch, setAccountSearch] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -35,8 +39,12 @@ export default function CustomersPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await customerApi.list({ limit: 100 });
+      const [data, accountList] = await Promise.all([
+        customerApi.list({ limit: 100 }),
+        authApi.listAccounts({ limit: 100 }).catch(() => [] as AuthAccount[]),
+      ]);
       setCustomers(data);
+      setAccounts(accountList);
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : 'Failed to load customers.'
@@ -48,11 +56,14 @@ export default function CustomersPage() {
 
   useEffect(() => {
     let active = true;
-    customerApi
-      .list({ limit: 100 })
-      .then((data) => {
+    Promise.all([
+      customerApi.list({ limit: 100 }),
+      authApi.listAccounts({ limit: 100 }).catch(() => [] as AuthAccount[]),
+    ])
+      .then(([data, accountList]) => {
         if (!active) return;
         setCustomers(data);
+        setAccounts(accountList);
         setError(null);
       })
       .catch((err) => {
@@ -86,6 +97,29 @@ export default function CustomersPage() {
     });
   }, [customers, activeFilter, searchQuery]);
 
+  const selectedAccount = useMemo(() => {
+    if (!authAccountId) return null;
+    return (
+      accounts.find((acc) => acc.id === authAccountId) ??
+      (editingCustomer?.auth_account?.id === authAccountId
+        ? editingCustomer.auth_account
+        : null)
+    );
+  }, [accounts, authAccountId, editingCustomer]);
+
+  const matchingAccounts = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    const list = !q
+      ? accounts
+      : accounts.filter(
+          (acc) =>
+            acc.username.toLowerCase().includes(q) ||
+            acc.email.toLowerCase().includes(q) ||
+            String(acc.id).includes(q)
+        );
+    return list.slice(0, 6);
+  }, [accounts, accountSearch]);
+
   function openCreateForm() {
     setEditingCustomer(null);
     setFirstName('');
@@ -99,6 +133,8 @@ export default function CustomersPage() {
     setNationality('');
     setIdNumber('');
     setIsAccount(false);
+    setAuthAccountId(null);
+    setAccountSearch('');
     setIsActive(true);
     setShowForm(true);
   }
@@ -116,8 +152,18 @@ export default function CustomersPage() {
     setNationality(c.nationality ?? '');
     setIdNumber(c.id_number ?? '');
     setIsAccount(c.is_account);
+    setAuthAccountId(c.auth_account_id ?? null);
+    setAccountSearch('');
     setIsActive(c.is_active);
     setShowForm(true);
+  }
+
+  function handleSelectAccount(acc: AuthAccount) {
+    setAuthAccountId(acc.id);
+    if (!email.trim()) {
+      setEmail(acc.email);
+    }
+    setAccountSearch('');
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -134,6 +180,13 @@ export default function CustomersPage() {
       return;
     }
 
+    if (isAccount && !authAccountId) {
+      setError(
+        'Please search and select a portal account to link, or uncheck "Has portal account".'
+      );
+      return;
+    }
+
     const payload = {
       first_name: firstName.trim(),
       last_name: lastName.trim(),
@@ -146,6 +199,7 @@ export default function CustomersPage() {
       nationality: nationality.trim() || null,
       id_number: idNumber.trim() || null,
       is_account: isAccount,
+      auth_account_id: isAccount ? authAccountId : null,
       is_active: isActive,
     };
 
@@ -428,12 +482,129 @@ export default function CustomersPage() {
                   <input
                     type="checkbox"
                     checked={isAccount}
-                    onChange={(e) => setIsAccount(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsAccount(checked);
+                      if (!checked) {
+                        setAuthAccountId(null);
+                        setAccountSearch('');
+                      }
+                    }}
                     className="h-4 w-4 rounded border-slate-300"
                   />
                   Has portal account
                 </label>
               </div>
+
+              {isAccount && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-800">
+                        Link Portal Account (auth_account_id)
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Search by username, email, or account ID to link this customer.
+                      </p>
+                    </div>
+                    {authAccountId && (
+                      <button
+                        type="button"
+                        onClick={() => setAuthAccountId(null)}
+                        className="text-xs font-medium text-rose-600 hover:underline"
+                      >
+                        Unlink account
+                      </button>
+                    )}
+                  </div>
+
+                  {authAccountId && (
+                    <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
+                      <span>
+                        Linked:{' '}
+                        <strong>
+                          {selectedAccount
+                            ? `${selectedAccount.username} (${selectedAccount.email})`
+                            : `Account #${authAccountId}`}
+                        </strong>{' '}
+                        · ID #{authAccountId}
+                      </span>
+                      {selectedAccount && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium capitalize text-emerald-800">
+                          {selectedAccount.role}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <input
+                      type="search"
+                      value={accountSearch}
+                      onChange={(e) => setAccountSearch(e.target.value)}
+                      placeholder="Search account by username, email, or ID..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                    />
+
+                    {matchingAccounts.length > 0 ? (
+                      <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                        {matchingAccounts.map((acc) => {
+                          const isSelected = authAccountId === acc.id;
+                          return (
+                            <button
+                              key={acc.uuid}
+                              type="button"
+                              onClick={() => handleSelectAccount(acc)}
+                              className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors ${
+                                isSelected
+                                  ? 'bg-slate-900 text-white'
+                                  : 'hover:bg-slate-50 text-slate-700'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold">
+                                  {acc.username}{' '}
+                                  <span
+                                    className={
+                                      isSelected
+                                        ? 'font-normal text-slate-300'
+                                        : 'font-normal text-slate-400'
+                                    }
+                                  >
+                                    #{acc.id}
+                                  </span>
+                                </p>
+                                <p
+                                  className={`truncate ${
+                                    isSelected
+                                      ? 'text-slate-200'
+                                      : 'text-slate-500'
+                                  }`}
+                                >
+                                  {acc.email}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
+                                  isSelected
+                                    ? 'bg-white/15 text-white'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {acc.role}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        No matching accounts found.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2">
                 <button
@@ -492,6 +663,13 @@ export default function CustomersPage() {
                           <p className="text-xs text-slate-400">
                             {c.date_of_birth || 'DOB not set'}
                           </p>
+                          {c.is_account && c.auth_account_id && (
+                            <span className="mt-1 inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 border border-sky-200">
+                              {c.auth_account
+                                ? `@${c.auth_account.username} (#${c.auth_account_id})`
+                                : `Account #${c.auth_account_id}`}
+                            </span>
+                          )}
                         </td>
                         <td className="px-6 py-4">
                           <p className="text-slate-700">{c.email}</p>
