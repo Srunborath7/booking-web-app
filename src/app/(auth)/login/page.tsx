@@ -1,12 +1,24 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { authApi } from '@/services/auth';
-import { decodeJwt, saveSession, takeSessionEndedMessage } from '@/lib/session';
+import { authApi, authenticateWithToken } from '@/services/auth';
+import { getCurrentUser, takeSessionEndedMessage } from '@/lib/session';
 import { getHomeRouteForRole } from '@/lib/navigation';
 import { ApiError } from '@/types/api.types';
+import {
+  AlertCircleIcon,
+  EyeIcon,
+  EyeOffIcon,
+  InfoCircleIcon,
+  LockIcon,
+  MailIcon,
+  SpinnerIcon,
+} from '@/components/auth/auth-icons';
+
+const INPUT_BASE_CLASS =
+  'w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-4 focus:ring-slate-900/5 disabled:cursor-not-allowed disabled:opacity-60';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,6 +31,13 @@ export default function LoginPage() {
     if (typeof window === 'undefined') return null;
     return takeSessionEndedMessage();
   });
+
+  useEffect(() => {
+    const existingUser = getCurrentUser();
+    if (existingUser?.role) {
+      router.replace(getHomeRouteForRole(existingUser.role));
+    }
+  }, [router]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -36,9 +55,8 @@ export default function LoginPage() {
         email: trimmedEmail,
         password,
       });
-      saveSession(token.access_token, '');
-      const payload = decodeJwt(token.access_token);
-      router.push(getHomeRouteForRole(payload?.role));
+      const user = await authenticateWithToken(token.access_token);
+      router.replace(getHomeRouteForRole(user.role));
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -51,31 +69,33 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="space-y-1">
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-zinc-50">
-          Sign in
+        <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+          Welcome back
         </h2>
-        <p className="text-sm text-slate-500 dark:text-zinc-400">
-          Enter your email and password to access your account.
+        <p className="text-sm text-slate-500">
+          Sign in to manage your rooms and upcoming bookings.
         </p>
       </div>
 
       {sessionNotice && (
         <div
           role="status"
-          className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900"
         >
-          {sessionNotice}
+          <InfoCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <span>{sessionNotice}</span>
         </div>
       )}
 
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+          className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800"
         >
-          {error}
+          <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+          <span>{error}</span>
         </div>
       )}
 
@@ -83,32 +103,36 @@ export default function LoginPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="login-email"
-            className="block text-sm font-medium text-slate-700 dark:text-zinc-300"
+            className="block text-sm font-medium text-slate-700"
           >
-            Email
+            Email address
           </label>
-          <input
-            id="login-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            disabled={isSubmitting}
-            className="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3.5 py-2 text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:border-slate-900 dark:focus:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-zinc-400/20 disabled:opacity-60"
-          />
+          <div className="relative">
+            <MailIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              disabled={isSubmitting}
+              className={INPUT_BASE_CLASS}
+            />
+          </div>
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="login-password"
-            className="block text-sm font-medium text-slate-700 dark:text-zinc-300"
+            className="block text-sm font-medium text-slate-700"
           >
             Password
           </label>
           <div className="relative">
+            <LockIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               id="login-password"
               name="password"
@@ -117,16 +141,21 @@ export default function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder="Enter your password"
               disabled={isSubmitting}
-              className="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3.5 py-2 pr-16 text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:border-slate-900 dark:focus:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:focus:ring-zinc-400/20 disabled:opacity-60"
+              className={`${INPUT_BASE_CLASS} pr-11`}
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-700 transition-colors"
             >
-              {showPassword ? 'Hide' : 'Show'}
+              {showPassword ? (
+                <EyeOffIcon className="h-4 w-4" />
+              ) : (
+                <EyeIcon className="h-4 w-4" />
+              )}
             </button>
           </div>
         </div>
@@ -134,19 +163,20 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full rounded-lg bg-slate-900 dark:bg-white px-4 py-2.5 text-sm font-medium text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-zinc-200 focus:outline-none focus:ring-2 focus:ring-slate-900/20 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+          className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-slate-800 focus:outline-none focus:ring-4 focus:ring-slate-900/15 disabled:cursor-not-allowed disabled:opacity-60 transition-all"
         >
+          {isSubmitting && <SpinnerIcon className="h-4 w-4 animate-spin" />}
           {isSubmitting ? 'Signing in...' : 'Sign in'}
         </button>
       </form>
 
-      <p className="text-center text-sm text-slate-500 dark:text-zinc-400">
-        Don&apos;t have an account?{' '}
+      <p className="text-center text-sm text-slate-500">
+        New to Booking Portal?{' '}
         <Link
           href="/register"
-          className="font-medium text-slate-900 dark:text-zinc-100 hover:underline"
+          className="font-semibold text-slate-900 hover:underline underline-offset-4"
         >
-          Create one
+          Create an account
         </Link>
       </p>
     </div>
