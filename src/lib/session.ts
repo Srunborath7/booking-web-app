@@ -1,17 +1,21 @@
 'use client';
 
+import type { AuthAccount } from '@/services/auth/type';
 import type { AuthUser } from '@/types/auth.types';
 
 /**
  * Client-side session handling.
- * Tokens live in localStorage; a lightweight `auth-token` cookie is mirrored so
- * middleware or edge routes can verify presence without reading localStorage.
+ * Tokens and user profile live in localStorage so page refreshes preserve auth
+ * state; a lightweight `auth-token` cookie is mirrored for edge/middleware checks.
  */
 const ACCESS_KEY = 'fp_access_token';
 const REFRESH_KEY = 'fp_refresh_token';
 const TENANT_CODE_KEY = 'fp_tenant_code';
+const USER_KEY = 'fp_user';
 const COOKIE_NAME = 'auth-token';
 const COOKIE_PRESENCE_VALUE = '1';
+
+export const USER_UPDATED_EVENT = 'fp:user-updated';
 
 export interface JwtPayload {
   sub: string;
@@ -97,12 +101,35 @@ export function saveSession(accessToken: string, refreshToken: string): void {
   document.cookie = `${COOKIE_NAME}=${COOKIE_PRESENCE_VALUE}; path=/; max-age=604800; SameSite=Lax`;
 }
 
+export function saveUser(user: AuthUser): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  window.dispatchEvent(new CustomEvent(USER_UPDATED_EVENT));
+}
+
+export function getStoredUserRaw(): string | null {
+  if (typeof window === 'undefined') return null;
+  return localStorage.getItem(USER_KEY);
+}
+
+export function getStoredUser(): AuthUser | null {
+  const raw = getStoredUserRaw();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
 export function clearSession(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(REFRESH_KEY);
   localStorage.removeItem(TENANT_CODE_KEY);
+  localStorage.removeItem(USER_KEY);
   document.cookie = `${COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+  window.dispatchEvent(new CustomEvent(USER_UPDATED_EVENT));
 }
 
 export const SESSION_ENDED_EVENT = 'fp:session-ended';
@@ -140,5 +167,30 @@ export function userFromToken(token: string): AuthUser | null {
     role: payload.role ?? '',
     roleId: payload.role_id,
     permissions: payload.permissions ?? [],
+    tenantCode: payload.tenant_code ?? null,
   };
+}
+
+export function userFromAccount(
+  account: AuthAccount,
+  token?: string | null
+): AuthUser {
+  const payload = token ? decodeJwt(token) : null;
+  return {
+    id: account.uuid || String(account.id),
+    name: account.username || payload?.username || payload?.full_name || '',
+    email: account.email || payload?.email || '',
+    role: account.role || payload?.role || '',
+    roleId: payload?.role_id,
+    permissions: payload?.permissions ?? [],
+    tenantCode: payload?.tenant_code ?? null,
+  };
+}
+
+export function getCurrentUser(): AuthUser | null {
+  const token = getAccessToken();
+  if (!token) return null;
+  const payload = decodeJwt(token);
+  if (!payload || isExpired(payload)) return null;
+  return getStoredUser() ?? userFromToken(token);
 }

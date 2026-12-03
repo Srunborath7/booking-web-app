@@ -2,7 +2,7 @@ import { ApiError } from '@/types/api.types';
 import { logger } from '@/lib/logger';
 import { getAccessToken, decodeJwt, endSession, getTenantCode } from '@/lib/session';
 
-export const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:3010';
+export const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8010';
 
 export function resolveUrl(rawUrl: string): string {
   if (

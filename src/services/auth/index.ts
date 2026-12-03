@@ -1,4 +1,8 @@
-export { authApi } from './auth.api';
+export {
+  authApi,
+  authenticateWithToken,
+  syncCurrentUser,
+} from './auth.api';
 export type {
   AccountRole,
   AuthAccount,
