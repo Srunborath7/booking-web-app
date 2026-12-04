@@ -9,6 +9,7 @@ import type { AuthUser } from '@/types/auth.types';
 import {
   BedDoubleIcon,
   BuildingIcon,
+  CarIcon,
   CloseIcon,
   LayoutDashboardIcon,
   LogOutIcon,
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { href: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboardIcon },
   { href: '/admin/hotel', label: 'Hotels', icon: BuildingIcon },
   { href: '/admin/room', label: 'Rooms', icon: BedDoubleIcon },
+  { href: '/admin/vehicle', label: 'Vehicles', icon: CarIcon },
   { href: '/admin/customer', label: 'Customers', icon: UsersIcon },
 ] as const;
 

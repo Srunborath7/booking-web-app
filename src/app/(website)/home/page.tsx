@@ -12,6 +12,7 @@ import {
 import { clearSession } from '@/lib/session';
 import { hotelApi, type Hotel } from '@/services/hotel';
 import { roomApi, roomTypeApi, type Room, type RoomType } from '@/services/room';
+import { vehicleApi, type Vehicle } from '@/services/vehicle';
 import { ApiError } from '@/types/api.types';
 import {
   RoomBookingModal,
@@ -61,6 +62,7 @@ export default function HomePage() {
   const router = useRouter();
   const user = useAuthSession();
   const [hotels, setHotels] = useState<Hotel[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [roomTypes, setRoomTypes] = useState<RoomType[]>([]);
   const [isLoadingRooms, setIsLoadingRooms] = useState(true);
@@ -79,14 +81,19 @@ export default function HomePage() {
     setIsLoadingRooms(true);
     setRoomsError(null);
     try {
-      const [fetchedRooms, fetchedTypes, fetchedHotels] = await Promise.all([
-        roomApi.list({ is_available: true, limit: 100 }),
-        roomTypeApi.list({ limit: 100 }),
-        hotelApi.list({ status: true, limit: 20 }).catch(() => [] as Hotel[]),
-      ]);
+      const [fetchedRooms, fetchedTypes, fetchedHotels, fetchedVehicles] =
+        await Promise.all([
+          roomApi.list({ is_available: true, limit: 100 }),
+          roomTypeApi.list({ limit: 100 }),
+          hotelApi.list({ status: true, limit: 20 }).catch(() => [] as Hotel[]),
+          vehicleApi
+            .list({ is_available: true, limit: 20 })
+            .catch(() => [] as Vehicle[]),
+        ]);
       setRooms(fetchedRooms);
       setRoomTypes(fetchedTypes);
       setHotels(fetchedHotels);
+      setVehicles(fetchedVehicles);
     } catch (err) {
       setRoomsError(
         err instanceof ApiError
@@ -104,12 +111,16 @@ export default function HomePage() {
       roomApi.list({ is_available: true, limit: 100 }),
       roomTypeApi.list({ limit: 100 }),
       hotelApi.list({ status: true, limit: 20 }).catch(() => [] as Hotel[]),
+      vehicleApi
+        .list({ is_available: true, limit: 20 })
+        .catch(() => [] as Vehicle[]),
     ])
-      .then(([fetchedRooms, fetchedTypes, fetchedHotels]) => {
+      .then(([fetchedRooms, fetchedTypes, fetchedHotels, fetchedVehicles]) => {
         if (!active) return;
         setRooms(fetchedRooms);
         setRoomTypes(fetchedTypes);
         setHotels(fetchedHotels);
+        setVehicles(fetchedVehicles);
         setRoomsError(null);
       })
       .catch((err) => {
@@ -625,6 +636,63 @@ export default function HomePage() {
               </div>
             )}
           </section>
+
+          {/* Available Vehicles (from /api/v1/vehicle/) */}
+          {vehicles.length > 0 && (
+            <section id="vehicles" className="space-y-4">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
+                  Available Vehicles
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Add airport transfers or daily rentals to your stay
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {vehicles.map((v) => (
+                  <div
+                    key={v.uuid}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-3"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                          {v.vehicle_type}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          {v.seats} seats
+                        </span>
+                      </div>
+                      <h3 className="mt-2 text-base font-semibold text-slate-900">
+                        {v.name}
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {v.brand} {v.model} ({v.year})
+                        {v.color ? ` · ${v.color}` : ''}
+                      </p>
+                      {v.description && (
+                        <p className="mt-1.5 text-xs text-slate-600 line-clamp-2">
+                          {v.description}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                      <span className="text-sm font-semibold text-slate-900">
+                        ${v.price_per_day}
+                        <span className="text-xs font-normal text-slate-500">
+                          {' '}
+                          / day
+                        </span>
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {v.license_plate}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* My Bookings Section */}
           <section
